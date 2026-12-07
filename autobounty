@@ -54,19 +54,19 @@ local InjectedConfig = (function()
     return cfg
 end)()
 -- Use the same UI dependency as the supplied production backend.
-local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/autobounty"))()
+local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/UI"))()
 if type(WindUI) ~= "table" or type(WindUI.CreateWindow) ~= "function" then
     if getgenv then
         getgenv().AutoBountyMainLoaded = nil
         getgenv().AutoBountyMainReady = nil
     end
-    warn("[Auto Bounty] Backend returned no CreateWindow API: https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/autobounty")
+    warn("[Auto Bounty] Backend WindUI returned no CreateWindow API: https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/UI")
     return
 end
 
 local Window = WindUI:CreateWindow({
     Title = "Sami Hub",
-    Author = T("SAMI HUB  •  BOUNTY"),
+    Author = T("SAMI HUB  •  LIQUID GLASS"),
     Folder = "AutoBountyMain",
     Size = UDim2.fromOffset(680, 560),
     Theme = "Dark",
@@ -1607,7 +1607,7 @@ local HUD = {}
 
 do
 local function SetupHUD()
-local RE_EXECUTE_URL = "https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/AutoBounty"
+local RE_EXECUTE_URL = "https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/autobounty"
 local SCRIPT_START_TICK = tick()
 local RunTimeCarry = tonumber(getgenv and getgenv().AutoBountyRunTime) or 0
 local BountyBase = nil
@@ -4320,7 +4320,7 @@ do
     else
         task.spawn(function()
             local ok, mod = pcall(function()
-                return loadstring(game:HttpGet("https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/icon"))()
+                return loadstring(game:HttpGet("https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/icon"))()
             end)
             if ok and type(mod) == "table" and type(mod.Mount) == "function" then
                 SAMIBanner = mod
