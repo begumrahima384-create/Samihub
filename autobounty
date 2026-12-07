@@ -1617,7 +1617,11 @@ local LastEarned = 0
 local function GetMyBounty()
     local stats = LocalPlayer:FindFirstChild("leaderstats")
     local value = stats and stats:FindFirstChild("Bounty/Honor")
-    return value and tonumber(value.Value) or nil
+    local current = value and tonumber(value.Value) or nil
+
+    -- Ignore the temporary zero value Roblox may expose while leaderstats load.
+    if not current or current <= 0 then return nil end
+    return current
 end
 
 local function GetRunTime()
@@ -1625,23 +1629,26 @@ local function GetRunTime()
 end
 
 local function GetBountyBase()
-    local current = GetMyBounty()
     if BountyBase ~= nil then return BountyBase end
+
+    local current = GetMyBounty()
     if not current then return nil end
-    if BountyPending == current then
-        BountyBase = current
-    else
-        BountyPending = current
-        return nil
-    end
+
+    -- Capture the first valid bounty value as this server session's baseline.
+    -- This prevents the initial 0/loading state from being counted as earned.
+    BountyBase = current
+    BountyPending = nil
+    LastEarned = 0
     return BountyBase
 end
 
 local function GetEarnedBounty()
     local current = GetMyBounty()
-    if not current then return LastEarned end
+    if not current then return 0 end
+
     local base = GetBountyBase()
-    if base == nil then return LastEarned end
+    if base == nil then return 0 end
+
     LastEarned = current - base
     return LastEarned
 end
@@ -1865,7 +1872,6 @@ local function BuildReExecuteScript()
         parts[#parts + 1] = string.format("getgenv().Language = %q", lang)
     end
     parts[#parts + 1] = string.format("getgenv().AutoBountyRunTime = %.0f", GetRunTime())
-    parts[#parts + 1] = string.format("getgenv().AutoBountyEarned = %.0f", LastEarned)
     parts[#parts + 1] = string.format('loadstring(game:HttpGet("%s"))()', RE_EXECUTE_URL)
     return table.concat(parts, "\n") .. "\n"
 end
