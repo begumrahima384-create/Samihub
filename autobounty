@@ -54,19 +54,19 @@ local InjectedConfig = (function()
     return cfg
 end)()
 -- Use the same UI dependency as the supplied production backend.
-local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/UI"))()
+local WindUI = loadstring(game:HttpGet("https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/autobounty"))()
 if type(WindUI) ~= "table" or type(WindUI.CreateWindow) ~= "function" then
     if getgenv then
         getgenv().AutoBountyMainLoaded = nil
         getgenv().AutoBountyMainReady = nil
     end
-    warn("[Auto Bounty] Backend WindUI returned no CreateWindow API: https://raw.githubusercontent.com/realkismile/RJRHub/refs/heads/main/UI")
+    warn("[Auto Bounty] Backend returned no CreateWindow API: https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/autobounty")
     return
 end
 
 local Window = WindUI:CreateWindow({
     Title = "Sami Hub",
-    Author = T("SAMI HUB  •  LIQUID GLASS"),
+    Author = T("SAMI HUB  •  BOUNTY"),
     Folder = "AutoBountyMain",
     Size = UDim2.fromOffset(680, 560),
     Theme = "Dark",
