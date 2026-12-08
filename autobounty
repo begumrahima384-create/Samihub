@@ -3845,7 +3845,7 @@ UI["ESP_FontSize"] = Tabs.ESP:Slider({
 UI["ServerRegion"] = Tabs.Server:Dropdown({
     Title = T("Server Region"),
     Desc = "",
-    Values = { T("Random"), "Oregon", "Florida", "Texas", "California", "Hong Kong", "Germany", "Brazil", "Singapore" },
+    Values = { T("Random"), "Oregon", "Florida", "Texas", "California", "Hong Kong", "Germany", "Brazil", "Singapore","India" },
     Multi = false,
     Value = Settings.ServerRegion,
     Callback = function(v) Settings.ServerRegion = v end
