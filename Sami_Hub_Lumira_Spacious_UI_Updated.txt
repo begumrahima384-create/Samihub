@@ -257,7 +257,7 @@ end
 
 do
     task.spawn(function()
-        local configWait = tick() + 30
+        local configWait = tick() + 35
         while not TeamConfigReady and tick() < configWait do
             task.wait(0.05)
         end
@@ -272,7 +272,7 @@ do
                 SafeCall(ApplyTeam, Settings.SelectTeam)
                 nextTry = tick() + 1.5
             end
-            task.wait(0.2)
+            task.wait(0.3)
         end
     end)
 end
