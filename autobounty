@@ -1,5 +1,5 @@
 ----- Vexora Hub | Auto Bounty Toggle + Webhook Hop + Test Webhook | Full Script
-local SCRIPT_URL = nil
+local SCRIPT_URL = "https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/autobounty"
 local WEB_CONFIG_URL = "https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/config.json"
 local WEBHOOK_URL = "https://discord.com/api/webhooks/1584255945943416932/nksEn5E7HzVUHnx6ir4FdmX_T4BwRay_hVoIX2U_6QR9tjRrVTfohCQ9bxW5F3TopUTq"
 
@@ -913,7 +913,6 @@ local function DoServerHop()
     ResetTarget()
     task.wait(0.05)
 
-    -- Webhook fires BEFORE teleport — snapshots current server's state
     SendHopWebhook(string.format("Hop → %s (%s) · %d players",
         tostring(target.Job):sub(1, 8), tostring(target.Region), tonumber(target.Count) or 0))
 
