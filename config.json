@@ -1,0 +1,17 @@
+{
+  "AutoBounty": false,
+  "AutoHop": true,
+  "AutoV3": true,
+  "AutoHaki": true,
+  "SelectTeam": "Pirates",
+  "NoReset": false,
+  "NoResetDelay": 3,
+  "HoverOffset": 50,
+  "EclawHoldExtra": 1.5,
+  "ResetDelay": 0,
+  "TargetLostTimeout": 8,
+  "LevelGap": 2200,
+  "Region": "Singapore",
+  "MinPlayers": 1,
+  "MaxPlayers": 12
+}
