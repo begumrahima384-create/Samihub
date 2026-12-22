@@ -1,4 +1,4 @@
------ Vexora Hub | Auto Bounty + Webhook Hop + Best Server + Fruit-Aware Cast + Resizable UI
+----- Vexora Hub | Auto Bounty + Webhook Hop + Best Server + Resizable UI
 local SCRIPT_URL = "https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/autobounty"
 local WEB_CONFIG_URL = "https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/config.json"
 local WEBHOOK_URL = "https://discord.com/api/webhooks/1584255945943416932/nksEn5E7HzVUHnx6ir4FdmX_T4BwRay_hVoIX2U_6QR9tjRrVTfohCQ9bxW5F3TopUTq"
@@ -584,29 +584,9 @@ local function CastInfiniteRange(key, toolPattern, toolTip, aimAtTarget, holdExt
 end
 
 -- ============================================================
--- FRUIT-AWARE CAST RESOLUTION
+-- CAST MODE RESOLUTION (no smart fruit detection)
 -- ============================================================
-local function GetTargetFruit(plr)
-    if not plr then return nil end
-    local containers = { plr.Character, plr:FindFirstChild("Backpack") }
-    for _, c in ipairs(containers) do
-        if c then
-            for _, item in ipairs(c:GetChildren()) do
-                if item:IsA("Tool") then
-                    local n = item.Name:lower()
-                    if n:find("blade", 1, true) then return "blade" end
-                    if n:find("rubber", 1, true) then return "rubber" end
-                end
-            end
-        end
-    end
-    return nil
-end
-
 local function ResolveCastMode()
-    local fruit = CurrentTarget and GetTargetFruit(CurrentTarget) or nil
-    if fruit == "blade" then return "eclaw" end
-    if fruit == "rubber" then return "dh" end
     local m = Settings.CastMode or "Both"
     if m == "DH Only" then return "dh" end
     if m == "Eclaw Only" then return "eclaw" end
