@@ -1,4 +1,4 @@
------ Vexora Hub | Auto Bounty Toggle + Webhook Hop + Test Webhook | Full Script
+----- Vexora Hub | Auto Bounty + Webhook Hop + Best Server + Fruit-Aware Cast + Resizable UI
 local SCRIPT_URL = "https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/autobounty"
 local WEB_CONFIG_URL = "https://raw.githubusercontent.com/begumrahima384-create/Samihub/refs/heads/main/config.json"
 local WEBHOOK_URL = "https://discord.com/api/webhooks/1584255945943416932/nksEn5E7HzVUHnx6ir4FdmX_T4BwRay_hVoIX2U_6QR9tjRrVTfohCQ9bxW5F3TopUTq"
@@ -38,7 +38,10 @@ local Settings = {
     SelectTeam = "Pirates", NoReset = false, NoResetDelay = 2,
     EclawHoldExtra = 0, ResetDelay = 0,
     TargetLostTimeout = 3, LevelGap = 2200, MinTargetLevel = 2350,
-    ServerRegion = "India", HopPlayerRange = "1-12", HopBountyRange = "Any",
+    ServerRegion = "India",
+    MinHopPlayers = 1, MaxHopPlayers = 12, MinHopBounty = 0,
+    BestServer = false,
+    CastMode = "Both",
     MaxStaySeconds = 75,
     DHEcGap = 0.25,
     HopBlockHP = 35,
@@ -101,6 +104,12 @@ local ConfigSource = LoadConfig()
 print("[Vexora] Config loaded from: " .. ConfigSource)
 
 Settings.EclawHoldExtra = math.clamp(tonumber(Settings.EclawHoldExtra) or 0, 0, 1.5)
+Settings.MinHopPlayers = math.clamp(math.floor(tonumber(Settings.MinHopPlayers) or 1), 0, 16)
+Settings.MaxHopPlayers = math.clamp(math.floor(tonumber(Settings.MaxHopPlayers) or 12), 0, 16)
+if Settings.MaxHopPlayers < Settings.MinHopPlayers then
+    Settings.MaxHopPlayers = Settings.MinHopPlayers
+end
+Settings.MinHopBounty = math.max(0, math.floor(tonumber(Settings.MinHopBounty) or 0))
 
 local StatusLabel = nil
 local function SetStatus(text, color)
@@ -574,19 +583,60 @@ local function CastInfiniteRange(key, toolPattern, toolTip, aimAtTarget, holdExt
     return InfCast(key, tool, rf, ev, aimAtTarget, holdExtra)
 end
 
-local function TryCastBothZ()
-    local okDH, rDH
-    for attempt = 1, 2 do
-        okDH, rDH = CastInfiniteRange("Z", "dragonheart", "Sword", true, 0)
-        if okDH then break end
-        if attempt < 2 then task.wait(0.05) end
+-- ============================================================
+-- FRUIT-AWARE CAST RESOLUTION
+-- ============================================================
+local function GetTargetFruit(plr)
+    if not plr then return nil end
+    local containers = { plr.Character, plr:FindFirstChild("Backpack") }
+    for _, c in ipairs(containers) do
+        if c then
+            for _, item in ipairs(c:GetChildren()) do
+                if item:IsA("Tool") then
+                    local n = item.Name:lower()
+                    if n:find("blade", 1, true) then return "blade" end
+                    if n:find("rubber", 1, true) then return "rubber" end
+                end
+            end
+        end
     end
-    if not okDH then
-        Aim.Pos = nil; Aim.Part = nil; Aim.Position = nil
-        return false, "dh:" .. tostring(rDH)
+    return nil
+end
+
+local function ResolveCastMode()
+    local fruit = CurrentTarget and GetTargetFruit(CurrentTarget) or nil
+    if fruit == "blade" then return "eclaw" end
+    if fruit == "rubber" then return "dh" end
+    local m = Settings.CastMode or "Both"
+    if m == "DH Only" then return "dh" end
+    if m == "Eclaw Only" then return "eclaw" end
+    return "both"
+end
+
+local function TryCastBothZ()
+    local mode = ResolveCastMode()
+
+    if mode == "dh" or mode == "both" then
+        local okDH, rDH
+        for attempt = 1, 2 do
+            okDH, rDH = CastInfiniteRange("Z", "dragonheart", "Sword", true, 0)
+            if okDH then break end
+            if attempt < 2 then task.wait(0.05) end
+        end
+        if not okDH then
+            Aim.Pos = nil; Aim.Part = nil; Aim.Position = nil
+            return false, "dh:" .. tostring(rDH)
+        end
     end
 
-    task.wait(tonumber(Settings.DHEcGap) or 0.25)
+    if mode == "dh" then
+        Aim.Pos = nil; Aim.Part = nil; Aim.Position = nil
+        return true, nil
+    end
+
+    if mode == "both" then
+        task.wait(tonumber(Settings.DHEcGap) or 0.25)
+    end
 
     local holdExtra = math.clamp(tonumber(Settings.EclawHoldExtra) or 0, 0, 1.5)
     local okEC, rEC = CastInfiniteRange("Z", "electric", "Melee", false, holdExtra)
@@ -725,30 +775,23 @@ local ServerHopCache = { List = nil, Fetching = false }
 local HopMinPlayers, HopMaxPlayers = 1, 12
 local HopMinBounty, HopMaxBounty = 0, 999999999
 
-local function ApplyPlayerRange(label)
-    local a, b = tostring(label):match("(%d+)%-(%d+)")
-    HopMinPlayers = tonumber(a) or 1
-    HopMaxPlayers = tonumber(b) or 12
-end
-ApplyPlayerRange(Settings.HopPlayerRange)
-
-local function ApplyBountyRange(label)
-    if not label or label == "Any" then
-        HopMinBounty, HopMaxBounty = 0, 999999999
+local function ApplyFilters()
+    if Settings.BestServer then
+        HopMinPlayers = 9
+        HopMaxPlayers = 12
+        HopMinBounty = 75000000
+        HopMaxBounty = 999999999
         return
     end
-    local numText = tostring(label):match("([%d%.]+%s*[Mm]?)")
-    if numText then
-        local num, unit = numText:match("([%d%.]+)%s*([Mm]?)")
-        local value = tonumber(num) or 0
-        if unit and unit:lower() == "m" then value = value * 1000000 end
-        HopMinBounty = value + 1
-        HopMaxBounty = 999999999
-    else
-        HopMinBounty, HopMaxBounty = 0, 999999999
-    end
+    local minP = math.clamp(math.floor(tonumber(Settings.MinHopPlayers) or 1), 0, 16)
+    local maxP = math.clamp(math.floor(tonumber(Settings.MaxHopPlayers) or 12), 0, 16)
+    if maxP < minP then maxP = minP end
+    HopMinPlayers = minP
+    HopMaxPlayers = maxP
+    HopMinBounty = math.max(0, math.floor(tonumber(Settings.MinHopBounty) or 0))
+    HopMaxBounty = 999999999
 end
-ApplyBountyRange(Settings.HopBountyRange)
+ApplyFilters()
 
 local function FetchServerList(timeout)
     local browser = ReplicatedStorage:FindFirstChild("__ServerBrowser")
@@ -839,6 +882,14 @@ end
 local function PickServer(servers)
     local matches = CollectMatches(servers, MatchServer)
     if #matches > 0 then
+        if Settings.BestServer then
+            table.sort(matches, function(a, b)
+                local sa = (tonumber(a.Bounty) or 0) + (tonumber(a.Count) or 0) * 1000000
+                local sb = (tonumber(b.Bounty) or 0) + (tonumber(b.Count) or 0) * 1000000
+                return sa > sb
+            end)
+            return matches[1], false
+        end
         return matches[math.random(1, #matches)], false
     end
     local relaxed = CollectMatches(servers, MatchServerRelaxed)
@@ -941,7 +992,7 @@ local function DoServerHop()
 end
 
 -- ============================================================
--- AUTO BOUNTY LOOP (controlled by Settings.AutoBounty toggle)
+-- AUTO BOUNTY LOOP
 -- ============================================================
 local PvPWasOff = false
 local PvPOffSince = 0
@@ -1035,7 +1086,9 @@ task.spawn(function()
                 end
 
                 if CurrentTarget and CurrentTargetRoot and CurrentTargetRoot.Parent then
-                    SetStatus("Casting DH → EC...", Color3.fromHex("00FF88"))
+                    local mode = ResolveCastMode()
+                    local modeLabel = mode == "dh" and "DH only" or (mode == "eclaw" and "Eclaw only" or "DH → EC")
+                    SetStatus("Casting " .. modeLabel .. "...", Color3.fromHex("00FF88"))
                     local cast, reason = TryCastBothZ()
                     if cast then
                         StayEnter = tick()
@@ -1493,10 +1546,16 @@ task.spawn(function()
     end
 end)
 
+-- ============================================================
+-- MAIN WINDOW
+-- ============================================================
+local MIN_W, MIN_H = 310, 280
+local START_W, START_H = 320, 400
+
 local main = New("Frame", {
     Name = "Main",
-    Size = UDim2.fromOffset(380, 460),
-    Position = UDim2.new(0.5, -190, 0.5, -230),
+    Size = UDim2.fromOffset(START_W, START_H),
+    Position = UDim2.new(0.5, -START_W / 2, 0.5, -START_H / 2),
     BackgroundColor3 = COLORS.bg,
     BorderSizePixel = 0,
 }, screen)
@@ -1505,7 +1564,7 @@ New("UIStroke", { Color = COLORS.border, Thickness = 1, ApplyStrokeMode = Enum.A
 
 local titleBar = New("Frame", {
     Name = "TitleBar",
-    Size = UDim2.new(1, 0, 0, 36),
+    Size = UDim2.new(1, 0, 0, 34),
     BackgroundColor3 = COLORS.card,
     BorderSizePixel = 0,
     Active = true,
@@ -1520,46 +1579,46 @@ New("Frame", {
 
 New("TextLabel", {
     Text = "VEXORA",
-    Size = UDim2.new(0, 80, 1, 0),
-    Position = UDim2.fromOffset(12, 0),
+    Size = UDim2.new(0, 70, 1, 0),
+    Position = UDim2.fromOffset(10, 0),
     BackgroundTransparency = 1,
     TextColor3 = COLORS.accent,
-    TextSize = 13,
+    TextSize = 12,
     Font = Enum.Font.GothamBold,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, titleBar)
 New("TextLabel", {
     Text = "HUB",
-    Size = UDim2.new(0, 50, 1, 0),
-    Position = UDim2.fromOffset(72, 0),
+    Size = UDim2.new(0, 40, 1, 0),
+    Position = UDim2.fromOffset(62, 0),
     BackgroundTransparency = 1,
     TextColor3 = COLORS.textDim,
-    TextSize = 10,
+    TextSize = 9,
     Font = Enum.Font.GothamMedium,
     TextXAlignment = Enum.TextXAlignment.Left,
 }, titleBar)
 
 local minimizeBtn = New("TextButton", {
-    Size = UDim2.fromOffset(26, 26),
-    Position = UDim2.new(1, -62, 0.5, -13),
+    Size = UDim2.fromOffset(22, 22),
+    Position = UDim2.new(1, -54, 0.5, -11),
     BackgroundColor3 = COLORS.cardHover,
     AutoButtonColor = false,
     Text = "",
 }, titleBar)
 New("UICorner", { CornerRadius = UDim.new(0, 5) }, minimizeBtn)
 New("TextLabel", { Text = "—", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1,
-    TextColor3 = COLORS.textDim, TextSize = 14, Font = Enum.Font.GothamBold }, minimizeBtn)
+    TextColor3 = COLORS.textDim, TextSize = 12, Font = Enum.Font.GothamBold }, minimizeBtn)
 
 local closeBtn = New("TextButton", {
-    Size = UDim2.fromOffset(26, 26),
-    Position = UDim2.new(1, -32, 0.5, -13),
+    Size = UDim2.fromOffset(22, 22),
+    Position = UDim2.new(1, -28, 0.5, -11),
     BackgroundColor3 = COLORS.cardHover,
     AutoButtonColor = false,
     Text = "",
 }, titleBar)
 New("UICorner", { CornerRadius = UDim.new(0, 5) }, closeBtn)
 New("TextLabel", { Text = "✕", Size = UDim2.new(1, 0, 1, 0), BackgroundTransparency = 1,
-    TextColor3 = COLORS.textDim, TextSize = 12, Font = Enum.Font.GothamBold }, closeBtn)
+    TextColor3 = COLORS.textDim, TextSize = 11, Font = Enum.Font.GothamBold }, closeBtn)
 
 minimizeBtn.MouseEnter:Connect(function()
     Tw(minimizeBtn, 0.12, { BackgroundColor3 = COLORS.accent })
@@ -1591,6 +1650,83 @@ closeBtn.Activated:Connect(function()
     screen:Destroy()
 end)
 
+-- ============================================================
+-- RESIZE HANDLES
+-- ============================================================
+local resizeMode = nil
+local resizeStartPos, resizeStartSize, resizeStartInput = nil, nil, nil
+
+local function BeginResize(mode, input)
+    resizeMode = mode
+    resizeStartPos = main.AbsolutePosition
+    resizeStartSize = main.AbsoluteSize
+    resizeStartInput = input.Position
+end
+
+local function MakeResizeHandle(mode, size, pos)
+    local h = New("TextButton", {
+        Size = size,
+        Position = pos,
+        BackgroundTransparency = 1,
+        Text = "",
+        AutoButtonColor = false,
+        ZIndex = 15,
+    }, main)
+    h.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            BeginResize(mode, input)
+        end
+    end)
+    return h
+end
+
+MakeResizeHandle("N",  UDim2.new(1, -24, 0, 8),  UDim2.new(0, 12, 0, -4))
+MakeResizeHandle("S",  UDim2.new(1, -24, 0, 8),  UDim2.new(0, 12, 1, -4))
+MakeResizeHandle("W",  UDim2.new(0, 8, 1, -24),  UDim2.new(0, -4, 0, 12))
+MakeResizeHandle("E",  UDim2.new(0, 8, 1, -24),  UDim2.new(1, -4, 0, 12))
+MakeResizeHandle("NW", UDim2.fromOffset(14, 14), UDim2.fromOffset(-5, -5))
+MakeResizeHandle("NE", UDim2.fromOffset(14, 14), UDim2.new(1, -9, 0, -5))
+MakeResizeHandle("SW", UDim2.fromOffset(14, 14), UDim2.new(0, -5, 1, -9))
+MakeResizeHandle("SE", UDim2.fromOffset(14, 14), UDim2.new(1, -9, 1, -9))
+
+UserInputService.InputChanged:Connect(function(input)
+    if not resizeMode then return end
+    if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then return end
+    local dx = input.Position.X - resizeStartInput.X
+    local dy = input.Position.Y - resizeStartInput.Y
+    local x, y = resizeStartPos.X, resizeStartPos.Y
+    local w, h = resizeStartSize.X, resizeStartSize.Y
+
+    if resizeMode:find("W") then
+        local newW = math.max(MIN_W, w - dx)
+        x = x + (w - newW)
+        w = newW
+    end
+    if resizeMode:find("E") then
+        w = math.max(MIN_W, w + dx)
+    end
+    if resizeMode:find("N") then
+        local newH = math.max(MIN_H, h - dy)
+        y = y + (h - newH)
+        h = newH
+    end
+    if resizeMode:find("S") then
+        h = math.max(MIN_H, h + dy)
+    end
+
+    main.Position = UDim2.fromOffset(x, y)
+    main.Size = UDim2.fromOffset(w, h)
+end)
+
+UserInputService.InputEnded:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        resizeMode = nil
+    end
+end)
+
+-- ============================================================
+-- CIRCLE (minimized view)
+-- ============================================================
 local circleBtn = nil
 local circlePos = UDim2.new(0, 24, 0, 120)
 
@@ -1669,6 +1805,12 @@ local function MakeCircle()
     end)
 end
 
+local function RecenterMain()
+    local sz = main.AbsoluteSize
+    main.Position = UDim2.new(0.5, -sz.X / 2, 0.5, -sz.Y / 2 - 10)
+    Tw(main, 0.22, { Position = UDim2.new(0.5, -sz.X / 2, 0.5, -sz.Y / 2) }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+end
+
 local minimized = false
 function SetMinimized(v)
     minimized = v
@@ -1678,8 +1820,7 @@ function SetMinimized(v)
     else
         if circleBtn then circleBtn:Destroy(); circleBtn = nil end
         main.Visible = true
-        main.Position = UDim2.new(0.5, -190, 0.5, -240)
-        Tw(main, 0.22, { Position = UDim2.new(0.5, -190, 0.5, -230) }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+        RecenterMain()
     end
 end
 minimizeBtn.Activated:Connect(function() SetMinimized(true) end)
@@ -1703,10 +1844,13 @@ UserInputService.InputEnded:Connect(function(input)
     end
 end)
 
+-- ============================================================
+-- TABS
+-- ============================================================
 local tabBar = New("Frame", {
     Name = "TabBar",
-    Size = UDim2.new(1, 0, 0, 34),
-    Position = UDim2.fromOffset(0, 36),
+    Size = UDim2.new(1, 0, 0, 30),
+    Position = UDim2.fromOffset(0, 34),
     BackgroundTransparency = 1,
 }, main)
 New("UIListLayout", {
@@ -1725,10 +1869,10 @@ local activeTab = "Main"
 
 for i, tabName in ipairs(TABS) do
     local tb = New("TextButton", {
-        Size = UDim2.fromOffset(84, 26),
+        Size = UDim2.fromOffset(66, 24),
         BackgroundColor3 = COLORS.card,
         TextColor3 = COLORS.textDim,
-        TextSize = 10,
+        TextSize = 9,
         Font = Enum.Font.GothamMedium,
         Text = tabName:upper(),
         AutoButtonColor = false,
@@ -1740,8 +1884,8 @@ end
 
 local contentArea = New("Frame", {
     Name = "ContentArea",
-    Size = UDim2.new(1, 0, 1, -94),
-    Position = UDim2.fromOffset(0, 70),
+    Size = UDim2.new(1, 0, 1, -88),
+    Position = UDim2.fromOffset(0, 64),
     BackgroundTransparency = 1,
 }, main)
 
@@ -1770,10 +1914,10 @@ for _, tabName in ipairs(TABS) do
     }, sf)
 
     New("UIPadding", {
-        PaddingLeft = UDim.new(0, 12),
-        PaddingRight = UDim.new(0, 12),
-        PaddingTop = UDim.new(0, 10),
-        PaddingBottom = UDim.new(0, 10),
+        PaddingLeft = UDim.new(0, 10),
+        PaddingRight = UDim.new(0, 10),
+        PaddingTop = UDim.new(0, 8),
+        PaddingBottom = UDim.new(0, 8),
     }, sf)
 
     tabFrames[tabName] = sf
@@ -1818,8 +1962,8 @@ tabButtons["Main"].TextColor3 = COLORS.bg
 
 local statusBar = New("Frame", {
     Name = "StatusBar",
-    Size = UDim2.new(1, 0, 0, 24),
-    Position = UDim2.new(0, 0, 1, -24),
+    Size = UDim2.new(1, 0, 0, 22),
+    Position = UDim2.new(0, 0, 1, -22),
     BackgroundColor3 = COLORS.bg,
     BorderSizePixel = 0,
 }, main)
@@ -1843,15 +1987,18 @@ StatusLabel = New("TextLabel", {
     BackgroundTransparency = 1,
     Text = "Ready",
     TextColor3 = COLORS.textDim,
-    TextSize = 10,
+    TextSize = 9,
     Font = Enum.Font.Gotham,
     TextXAlignment = Enum.TextXAlignment.Left,
     TextTruncate = Enum.TextTruncate.AtEnd,
 }, statusBar)
 
+-- ============================================================
+-- WIDGETS
+-- ============================================================
 local function MakeToggle(parent, label, default, callback)
     local row = New("Frame", {
-        Size = UDim2.new(1, 0, 0, 38),
+        Size = UDim2.new(1, 0, 0, 34),
         BackgroundColor3 = COLORS.card,
         BorderSizePixel = 0,
         LayoutOrder = #parent:GetChildren(),
@@ -1859,12 +2006,12 @@ local function MakeToggle(parent, label, default, callback)
     New("UICorner", { CornerRadius = UDim.new(0, 7) }, row)
 
     New("TextLabel", {
-        Size = UDim2.new(1, -60, 1, 0),
-        Position = UDim2.fromOffset(12, 0),
+        Size = UDim2.new(1, -54, 1, 0),
+        Position = UDim2.fromOffset(10, 0),
         BackgroundTransparency = 1,
         Text = label,
         TextColor3 = COLORS.text,
-        TextSize = 11,
+        TextSize = 10,
         Font = Enum.Font.GothamMedium,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
@@ -1872,16 +2019,16 @@ local function MakeToggle(parent, label, default, callback)
 
     local state = default and true or false
     local toggleBg = New("Frame", {
-        Size = UDim2.fromOffset(40, 20),
-        Position = UDim2.new(1, -50, 0.5, -10),
+        Size = UDim2.fromOffset(36, 18),
+        Position = UDim2.new(1, -46, 0.5, -9),
         BackgroundColor3 = state and COLORS.accent or COLORS.toggleOff,
         BorderSizePixel = 0,
     }, row)
     New("UICorner", { CornerRadius = UDim.new(1, 0) }, toggleBg)
 
     local knob = New("Frame", {
-        Size = UDim2.fromOffset(14, 14),
-        Position = state and UDim2.new(1, -18, 0.5, -7) or UDim2.fromOffset(3, 3),
+        Size = UDim2.fromOffset(12, 12),
+        Position = state and UDim2.new(1, -16, 0.5, -6) or UDim2.fromOffset(3, 3),
         BackgroundColor3 = state and COLORS.bg or COLORS.text,
         BorderSizePixel = 0,
     }, toggleBg)
@@ -1901,7 +2048,7 @@ local function MakeToggle(parent, label, default, callback)
         state = not state
         Tw(toggleBg, 0.2, { BackgroundColor3 = state and COLORS.accent or COLORS.toggleOff })
         Tw(knob, 0.22, {
-            Position = state and UDim2.new(1, -18, 0.5, -7) or UDim2.fromOffset(3, 3),
+            Position = state and UDim2.new(1, -16, 0.5, -6) or UDim2.fromOffset(3, 3),
             BackgroundColor3 = state and COLORS.bg or COLORS.text,
         }, Enum.EasingStyle.Back, Enum.EasingDirection.Out)
         callback(state)
@@ -1911,10 +2058,10 @@ end
 
 local function MakeButton(parent, label, callback, accent)
     local btn = New("TextButton", {
-        Size = UDim2.new(1, 0, 0, 38),
+        Size = UDim2.new(1, 0, 0, 34),
         BackgroundColor3 = accent and COLORS.accent or COLORS.card,
         TextColor3 = accent and COLORS.bg or COLORS.text,
-        TextSize = 11,
+        TextSize = 10,
         Font = Enum.Font.GothamBold,
         Text = label,
         AutoButtonColor = false,
@@ -1936,7 +2083,7 @@ local function MakeSlider(parent, label, default, min, max, step, callback, fmt)
     fmt = fmt or function(v) return tostring(v) end
 
     local row = New("Frame", {
-        Size = UDim2.new(1, 0, 0, 48),
+        Size = UDim2.new(1, 0, 0, 44),
         BackgroundColor3 = COLORS.card,
         BorderSizePixel = 0,
         LayoutOrder = #parent:GetChildren(),
@@ -1944,31 +2091,31 @@ local function MakeSlider(parent, label, default, min, max, step, callback, fmt)
     New("UICorner", { CornerRadius = UDim.new(0, 7) }, row)
 
     New("TextLabel", {
-        Size = UDim2.new(1, -72, 0, 20),
-        Position = UDim2.fromOffset(12, 5),
+        Size = UDim2.new(1, -64, 0, 18),
+        Position = UDim2.fromOffset(10, 4),
         BackgroundTransparency = 1,
         Text = label,
         TextColor3 = COLORS.text,
-        TextSize = 11,
+        TextSize = 10,
         Font = Enum.Font.GothamMedium,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
     }, row)
 
     local valLabel = New("TextLabel", {
-        Size = UDim2.fromOffset(60, 20),
-        Position = UDim2.new(1, -72, 0, 5),
+        Size = UDim2.fromOffset(54, 18),
+        Position = UDim2.new(1, -64, 0, 4),
         BackgroundTransparency = 1,
         Text = fmt(default),
         TextColor3 = COLORS.accent,
-        TextSize = 11,
+        TextSize = 10,
         Font = Enum.Font.GothamBold,
         TextXAlignment = Enum.TextXAlignment.Right,
     }, row)
 
     local track = New("Frame", {
-        Size = UDim2.new(1, -24, 0, 5),
-        Position = UDim2.new(0, 12, 1, -14),
+        Size = UDim2.new(1, -20, 0, 5),
+        Position = UDim2.new(0, 10, 1, -12),
         BackgroundColor3 = COLORS.toggleOff,
         BorderSizePixel = 0,
         Active = true,
@@ -2032,7 +2179,7 @@ local function MakeDropdown(parent, label, options, default, callback)
     local expanded = false
 
     local row = New("Frame", {
-        Size = UDim2.new(1, 0, 0, 38),
+        Size = UDim2.new(1, 0, 0, 34),
         BackgroundColor3 = COLORS.card,
         BorderSizePixel = 0,
         ClipsDescendants = true,
@@ -2041,23 +2188,23 @@ local function MakeDropdown(parent, label, options, default, callback)
     New("UICorner", { CornerRadius = UDim.new(0, 7) }, row)
 
     New("TextLabel", {
-        Size = UDim2.new(1, -110, 1, 0),
-        Position = UDim2.fromOffset(12, 0),
+        Size = UDim2.new(1, -100, 1, 0),
+        Position = UDim2.fromOffset(10, 0),
         BackgroundTransparency = 1,
         Text = label,
         TextColor3 = COLORS.text,
-        TextSize = 11,
+        TextSize = 10,
         Font = Enum.Font.GothamMedium,
         TextXAlignment = Enum.TextXAlignment.Left,
         TextTruncate = Enum.TextTruncate.AtEnd,
     }, row)
 
     local valueBtn = New("TextButton", {
-        Size = UDim2.new(0, 90, 0, 24),
-        Position = UDim2.new(1, -98, 0.5, -12),
+        Size = UDim2.new(0, 84, 0, 22),
+        Position = UDim2.new(1, -90, 0.5, -11),
         BackgroundColor3 = COLORS.cardHover,
         TextColor3 = COLORS.accent,
-        TextSize = 10,
+        TextSize = 9,
         Font = Enum.Font.GothamBold,
         Text = tostring(current) .. "  ▾",
         AutoButtonColor = false,
@@ -2066,7 +2213,7 @@ local function MakeDropdown(parent, label, options, default, callback)
 
     local optionsContainer = New("Frame", {
         Size = UDim2.new(1, -20, 0, 0),
-        Position = UDim2.new(0, 10, 0, 38),
+        Position = UDim2.new(0, 10, 0, 34),
         BackgroundTransparency = 1,
         ClipsDescendants = false,
         AutomaticSize = Enum.AutomaticSize.Y,
@@ -2079,11 +2226,11 @@ local function MakeDropdown(parent, label, options, default, callback)
     New("UIPadding", { PaddingBottom = UDim.new(0, 6) }, optionsContainer)
 
     local closeOptBtn = New("TextButton", {
-        Size = UDim2.new(1, 0, 0, 22),
+        Size = UDim2.new(1, 0, 0, 20),
         BackgroundColor3 = COLORS.danger,
         BackgroundTransparency = 0.85,
         TextColor3 = COLORS.danger,
-        TextSize = 10,
+        TextSize = 9,
         Font = Enum.Font.GothamBold,
         Text = "✕  CLOSE",
         AutoButtonColor = false,
@@ -2100,15 +2247,15 @@ local function MakeDropdown(parent, label, options, default, callback)
         if not expanded then return end
         expanded = false
         valueBtn.Text = tostring(current) .. "  ▾"
-        Tw(row, 0.18, { Size = UDim2.new(1, 0, 0, 38) }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+        Tw(row, 0.18, { Size = UDim2.new(1, 0, 0, 34) }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
     end)
 
     for i, opt in ipairs(options) do
         local optBtn = New("TextButton", {
-            Size = UDim2.new(1, 0, 0, 26),
+            Size = UDim2.new(1, 0, 0, 24),
             BackgroundColor3 = COLORS.cardHover,
             TextColor3 = COLORS.text,
-            TextSize = 10,
+            TextSize = 9,
             Font = Enum.Font.Gotham,
             Text = tostring(opt),
             TextXAlignment = Enum.TextXAlignment.Left,
@@ -2130,7 +2277,7 @@ local function MakeDropdown(parent, label, options, default, callback)
             callback(current)
             pcall(SaveConfig)
             expanded = false
-            Tw(row, 0.2, { Size = UDim2.new(1, 0, 0, 38) }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+            Tw(row, 0.2, { Size = UDim2.new(1, 0, 0, 34) }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
         end)
     end
 
@@ -2148,15 +2295,18 @@ local function MakeDropdown(parent, label, options, default, callback)
         expanded = not expanded
         if expanded then
             valueBtn.Text = tostring(current) .. "  ✕"
-            local targetHeight = 38 + 24 + (#options * 26) + (#options - 1) * 3 + 6 + 3
+            local targetHeight = 34 + 22 + (#options * 24) + (#options - 1) * 3 + 6 + 3
             Tw(row, 0.25, { Size = UDim2.new(1, 0, 0, targetHeight) }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
         else
             valueBtn.Text = tostring(current) .. "  ▾"
-            Tw(row, 0.18, { Size = UDim2.new(1, 0, 0, 38) }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
+            Tw(row, 0.18, { Size = UDim2.new(1, 0, 0, 34) }, Enum.EasingStyle.Quart, Enum.EasingDirection.Out)
         end
     end)
 end
 
+-- ============================================================
+-- TAB CONTENTS
+-- ============================================================
 MakeToggle(tabFrames.Main, "Auto Bounty (DH → EC → reset)", Settings.AutoBounty,
     function(v) Settings.AutoBounty = v end)
 MakeToggle(tabFrames.Main, "Auto Hop (no targets)", Settings.AutoHop,
@@ -2173,6 +2323,8 @@ MakeSlider(tabFrames.Main, "Min target level", Settings.MinTargetLevel, 0, 2600,
     function(v) Settings.MinTargetLevel = v end,
     function(v) return tostring(math.floor(v)) end)
 
+MakeDropdown(tabFrames.Combat, "Cast Mode", { "Both", "DH Only", "Eclaw Only" }, Settings.CastMode,
+    function(v) Settings.CastMode = v end)
 MakeSlider(tabFrames.Combat, "DH → EC gap (s)", Settings.DHEcGap, 0, 1, 0.05,
     function(v) Settings.DHEcGap = v end,
     function(v) return string.format("%.2f", v) end)
@@ -2191,10 +2343,17 @@ MakeSlider(tabFrames.Combat, "Level gap (max diff)", Settings.LevelGap, 100, 500
 
 MakeDropdown(tabFrames.Server, "Region", { "India", "Singapore", "US", "Europe", "Tokyo", "Random" },
     Settings.ServerRegion, function(v) Settings.ServerRegion = v end)
-MakeDropdown(tabFrames.Server, "Hop player range", { "1-12","2-12", "3-12", "4-12", "5-12", "6-12","7-12","8-12" },
-    Settings.HopPlayerRange, function(v) Settings.HopPlayerRange = v; ApplyPlayerRange(v) end)
-MakeDropdown(tabFrames.Server, "Hop bounty range", { "Any", "> 1M", "> 3M", "> 10M" },
-    Settings.HopBountyRange, function(v) Settings.HopBountyRange = v; ApplyBountyRange(v) end)
+MakeToggle(tabFrames.Server, "Best Server Mode (>75M · 9-12 players)", Settings.BestServer,
+    function(v) Settings.BestServer = v; ApplyFilters() end)
+MakeSlider(tabFrames.Server, "Min players", Settings.MinHopPlayers, 0, 16, 1,
+    function(v) Settings.MinHopPlayers = math.floor(v); ApplyFilters() end,
+    function(v) return tostring(math.floor(v)) end)
+MakeSlider(tabFrames.Server, "Max players", Settings.MaxHopPlayers, 0, 16, 1,
+    function(v) Settings.MaxHopPlayers = math.floor(v); ApplyFilters() end,
+    function(v) return tostring(math.floor(v)) end)
+MakeSlider(tabFrames.Server, "Min bounty (M)", (tonumber(Settings.MinHopBounty) or 0) / 1000000, 0, 200, 1,
+    function(v) Settings.MinHopBounty = math.floor(v) * 1000000; ApplyFilters() end,
+    function(v) return string.format("%dM", math.floor(v)) end)
 MakeSlider(tabFrames.Server, "Target lost → hop (s)", Settings.TargetLostTimeout, 1, 30, 1,
     function(v) Settings.TargetLostTimeout = v end,
     function(v) return tostring(math.floor(v)) end)
